@@ -205,7 +205,6 @@ void RTetraMesher::generate(const RTetraMeshData &input, const RTetraMeshOptions
     // Delaunay tetrahedralization of input nodes.
 
     RTetraMesh mesh;
-    mesh.setCoplanarTolerance(std::max(options.getTolerance(), 1.0e-12));
     double lower[3] = {0.0, 0.0, 0.0};
     double upper[3] = {0.0, 0.0, 0.0};
     for (int i = 0; i < nInputNodes; i++)
@@ -231,6 +230,7 @@ void RTetraMesher::generate(const RTetraMeshData &input, const RTetraMeshOptions
         RTetraMeshProfile::Timer timer(profile.tetrahedralization);
         RDelaunayTetrahedralizer::tetrahedralize(mesh, duplicates);
     }
+    mesh.setCoplanarTolerance(std::max(options.getTolerance(), 1.0e-12));
 
     std::vector<int> nodeMap(static_cast<size_t>(nInputNodes));
     int nDuplicates = 0;

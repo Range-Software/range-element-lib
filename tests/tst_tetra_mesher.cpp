@@ -488,6 +488,7 @@ class TestTetraMesher : public QObject
         void quadrilateralFaces();
         void reconstruct();
         void duplicateNodes();
+        void nearlyCoplanarHull();
         void secondOrder();
         void secondOrderQuality();
         void midEdgeNodes();
@@ -1126,6 +1127,74 @@ void TestTetraMesher::duplicateNodes()
         volumes[output.getTetrahedra()[size_t(i)].marker] += output.findTetrahedronVolume(i);
     }
     QCOMPARE(int(volumes.size()), 2);
+}
+
+void TestTetraMesher::nearlyCoplanarHull()
+{
+    // A slab which bottom nodes lie off its plane by rounding errors of a CAD export (fractions of a nanometre
+    // in a model of 100 units). They lie a little outside of the convex hull of the nodes inserted before them,
+    // which tetrahedralization must not take for duplicates of distant nodes.
+    const int n = 24;
+    const double size = 100.0;
+    const double height = 10.0;
+    const double offsets[3] = {0.0, -5.11e-10, -7.45e-10};
+
+    RTetraMeshData input, output;
+    auto node = [n](int layer, int i, int j)
+    {
+        return layer * (n + 1) * (n + 1) + i * (n + 1) + j;
+    };
+    for (int layer = 0; layer < 2; layer++)
+    {
+        for (int i = 0; i <= n; i++)
+        {
+            for (int j = 0; j <= n; j++)
+            {
+                const double z = layer == 0 ? offsets[(7 * i + 3 * j) % 3] : height;
+                input.addNode(size * i / n, size * j / n, z);
+            }
+        }
+    }
+    for (int i = 0; i < n; i++)
+    {
+        for (int j = 0; j < n; j++)
+        {
+            input.addTriangle(node(0, i, j), node(0, i, j + 1), node(0, i + 1, j + 1), 0);
+            input.addTriangle(node(0, i, j), node(0, i + 1, j + 1), node(0, i + 1, j), 0);
+            input.addTriangle(node(1, i, j), node(1, i + 1, j + 1), node(1, i, j + 1), 0);
+            input.addTriangle(node(1, i, j), node(1, i + 1, j), node(1, i + 1, j + 1), 0);
+        }
+    }
+    for (int k = 0; k < n; k++)
+    {
+        // Sides at y = 0, x = size, y = size and x = 0, triangles point out of the slab.
+        input.addTriangle(node(0, k, 0), node(0, k + 1, 0), node(1, k + 1, 0), 0);
+        input.addTriangle(node(0, k, 0), node(1, k + 1, 0), node(1, k, 0), 0);
+        input.addTriangle(node(0, n, k), node(0, n, k + 1), node(1, n, k + 1), 0);
+        input.addTriangle(node(0, n, k), node(1, n, k + 1), node(1, n, k), 0);
+        input.addTriangle(node(0, k + 1, n), node(0, k, n), node(1, k, n), 0);
+        input.addTriangle(node(0, k + 1, n), node(1, k, n), node(1, k + 1, n), 0);
+        input.addTriangle(node(0, 0, k + 1), node(0, 0, k), node(1, 0, k), 0);
+        input.addTriangle(node(0, 0, k + 1), node(1, 0, k), node(1, 0, k + 1), 0);
+    }
+
+    RTetraMeshOptions options = createOptions(false);
+    options.setTolerance(1.0e-10);
+    QVERIFY(generate(input, options, output));
+
+    verifyMesh(input, output);
+    // Volume enclosed by the input surface, which includes the offsets of the bottom nodes.
+    double volume = 0.0;
+    for (const auto &face : input.getTriangles())
+    {
+        const auto &a = input.getNodes()[size_t(face.nodeIDs[0])];
+        const auto &b = input.getNodes()[size_t(face.nodeIDs[1])];
+        const auto &c = input.getNodes()[size_t(face.nodeIDs[2])];
+        volume += (a.x * (b.y * c.z - b.z * c.y) + a.y * (b.z * c.x - b.x * c.z) + a.z * (b.x * c.y - b.y * c.x)) / 6.0;
+    }
+    QVERIFY(std::fabs(volume - size * size * height) < 1.0e-3);
+    QVERIFY(std::fabs(findTotalVolume(output) - volume) < 1.0e-12 * volume);
+    QVERIFY(std::fabs(findTotalArea(output) - findTotalArea(input)) < 1.0e-12 * findTotalArea(input));
 }
 
 void TestTetraMesher::secondOrder()
