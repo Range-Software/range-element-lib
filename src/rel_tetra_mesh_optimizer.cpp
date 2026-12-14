@@ -1919,7 +1919,7 @@ bool RTetraMeshOptimizer::boundaryPatch(int id)
 unsigned int RTetraMeshOptimizer::orderedRepair(bool moveVertices)
 {
     RTetraMeshProfile::Timer timer(profile.orderedRepair);
-    RLogger::info(moveVertices ? "Optimizing mesh: preparing repair sweeps\n" : "Repairing initial mesh\n");
+    RLogger::info(moveVertices ? "Optimizing mesh: repair and quality sweeps\n" : "Repairing initial mesh\n");
 
     orderedRepairActive = true;
     unsigned int changes = 0;
@@ -1929,10 +1929,20 @@ unsigned int RTetraMeshOptimizer::orderedRepair(bool moveVertices)
     std::vector<unsigned int> scheduledMarks;
     unsigned int scheduleMark = 0;
 
+    // Both stages share one progress bar. Each stage owns a fixed part of it, split evenly
+    // between its sweeps, since sizes of later sweeps are not known in advance.
+    // Quality sweeps take most of the time.
+    const int maxWaves[2] = {5, 8};
+    const double stageStart[2] = {0.0, 0.1};
+    const double stageWeight[2] = {0.1, 0.9};
+    const char *stageNames[2] = {"Repairing mesh Delaunayness", "Optimizing mesh quality"};
+    RProgressInitialize(moveVertices ? "Optimizing mesh: repair and quality sweeps" : "Repairing initial mesh: Delaunay and quality sweeps", false);
+
     for (int stage = 0; stage < 2; stage++)
     {
-        RLogger::info(stage == 0 ? "Repairing mesh: preparing Delaunay sweeps\n" : "Optimizing mesh: preparing quality sweeps\n");
-        RLogger::indent();
+        // Individual sweeps are not logged, the stage is summarized when it finishes.
+        const unsigned int stageChanges = changes;
+        int nWaves = 0;
 
         // Work for the next sweep is appended as it is found and put in order when the
         // sweep starts, which visits the same keys in the same order as ordered sets would.
@@ -1998,8 +2008,9 @@ unsigned int RTetraMeshOptimizer::orderedRepair(bool moveVertices)
         {
             schedule(id);
         }
-        for (int wave = 0; wave < (stage == 0 ? 5 : 8) && (!faces.empty() || !edges.empty() || !vertices.empty()); wave++)
+        for (int wave = 0; wave < maxWaves[stage] && (!faces.empty() || !edges.empty() || !vertices.empty()); wave++)
         {
+            nWaves++;
             makeUnique(faces);
             makeUnique(edges);
             makeUnique(vertices);
@@ -2012,15 +2023,13 @@ unsigned int RTetraMeshOptimizer::orderedRepair(bool moveVertices)
             faceLimit = edgeLimit = vertexLimit = 65536;
             ++scheduleMark;
 
-            QString logMessage(QString("%1: sweep %2 of %3")
-                .arg(stage == 0 ? "Repairing mesh Delaunayness" : "Optimizing mesh quality")
-                .arg(wave + 1)
-                .arg(stage == 0 ? 5 : 8));
-            RLogger::info("%s\n", logMessage.toUtf8().constData());
-            RProgressInitialize(logMessage,false);
-
             const uint64_t total = currentFaces.size() + currentEdges.size() + currentVertices.size();
             uint64_t processed = 0;
+            auto printProgress = [&]()
+            {
+                ++processed;
+                RProgressPrint(stageStart[stage] + stageWeight[stage] * (double(wave) + double(processed) / double(total)) / double(maxWaves[stage]));
+            };
             auto reschedule = [&]()
             {
                 std::set<int> points;
@@ -2060,7 +2069,7 @@ unsigned int RTetraMeshOptimizer::orderedRepair(bool moveVertices)
                     changes++;
                     reschedule();
                 }
-                RProgressPrint(++processed, total);
+                printProgress();
             }
             for (const auto &e : currentEdges)
             {
@@ -2070,7 +2079,7 @@ unsigned int RTetraMeshOptimizer::orderedRepair(bool moveVertices)
                     changes++;
                     reschedule();
                 }
-                RProgressPrint(++processed, total);
+                printProgress();
             }
             for (int v : currentVertices)
             {
@@ -2080,16 +2089,18 @@ unsigned int RTetraMeshOptimizer::orderedRepair(bool moveVertices)
                     changes++;
                     reschedule();
                 }
-                RProgressPrint(++processed, total);
+                printProgress();
             }
-            RProgressFinalize();
         }
         if (!faces.empty() || !edges.empty() || !vertices.empty())
         {
             budgetStops++;
         }
-        RLogger::unindent();
+        RLogger::info("%s: %d %s, %u %s.\n", stageNames[stage], nWaves, nWaves == 1 ? "sweep" : "sweeps", changes - stageChanges, changes - stageChanges == 1 ? "change" : "changes");
+        // Stage finished, possibly before its last sweep: jump to the end of its part.
+        RProgressPrint(stageStart[stage] + stageWeight[stage]);
     }
+    RProgressFinalize();
     orderedRepairActive = false;
     return changes;
 }

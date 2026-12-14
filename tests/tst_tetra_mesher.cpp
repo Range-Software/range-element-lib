@@ -663,6 +663,12 @@ void TestTetraMesher::progressReporting()
     QVERIFY(hasLog("Checking mesh quality"));
     QVERIFY(hasPhase("Refining mesh"));
     QVERIFY(hasPhase("sweep"));
+    // All sweeps of one repair share a progress bar: one for the initial mesh, one after refinement.
+    QVERIFY(std::count_if(phases.begin(), phases.end(), [](const auto &phase)
+                          {
+                              return phase.first.contains("sweep");
+                          }) <= 2);
+    QVERIFY(hasLog("Optimizing mesh quality:"));
     QVERIFY(hasPhase("repairing remaining bad elements"));
     QVERIFY(!fractions.empty());
     for (double fraction : fractions)
