@@ -626,10 +626,20 @@ void RTetraMesher::generate(const RTetraMeshData &input, const RTetraMeshOptions
     }
     if (options.getQualityMesh() && !quality.targetsMet())
     {
-        RLogger::warning("Mesh quality targets remain unmet: %llu radius/edge, %llu dihedral, %llu volume/size, %llu nearly flat, %llu invalid elements (%llu elements have geometry-constrained angles).\n",
-                         static_cast<unsigned long long>(quality.badRadius), static_cast<unsigned long long>(quality.badAngle),
-                         static_cast<unsigned long long>(quality.tooLarge), static_cast<unsigned long long>(quality.nearFlat),
-                         static_cast<unsigned long long>(quality.invalid), static_cast<unsigned long long>(quality.constrainedAngle));
+        // Only the fact that targets are unmet is a warning, element counts are details.
+        RLogger::warning("Mesh quality targets remain unmet.\n");
+        const int textWidth = 26;
+        const int numWidth = 25;
+        RLogger::info("Elements not meeting quality targets\n");
+        RLogger::indent();
+        RLogger::info("%-*s %*llu\n", textWidth, "radius/edge:", numWidth, static_cast<unsigned long long>(quality.badRadius));
+        RLogger::info("%-*s %*llu\n", textWidth, "dihedral:", numWidth, static_cast<unsigned long long>(quality.badAngle));
+        RLogger::info("%-*s %*llu\n", textWidth, "volume/size:", numWidth, static_cast<unsigned long long>(quality.tooLarge));
+        RLogger::info("%-*s %*llu\n", textWidth, "nearly flat:", numWidth, static_cast<unsigned long long>(quality.nearFlat));
+        RLogger::info("%-*s %*llu\n", textWidth, "invalid:", numWidth, static_cast<unsigned long long>(quality.invalid));
+        RLogger::unindent(false);
+        RLogger::info("Elements with geometry-constrained angles (small angles between boundary faces, not counted above): %llu\n",
+                      static_cast<unsigned long long>(quality.constrainedAngle));
     }
 
     if (options.getVerbose())
