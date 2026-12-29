@@ -487,6 +487,8 @@ class TestTetraMesher : public QObject
         void pointsAndEdges();
         void quadrilateralFaces();
         void reconstruct();
+        void reconstructRotatedBox_data();
+        void reconstructRotatedBox();
         void duplicateNodes();
         void nearlyCoplanarHull();
         void secondOrder();
@@ -1114,6 +1116,59 @@ void TestTetraMesher::reconstruct()
     // Interface between volumes has no marker.
     QVERIFY(std::fabs(findTotalArea(output, 0) - 10.0) < 1.0e-10);
     QVERIFY(std::fabs(findTotalArea(output, RTetraMeshData::noMarker) - 1.0) < 1.0e-10);
+}
+
+void TestTetraMesher::reconstructRotatedBox_data()
+{
+    QTest::addColumn<double>("angle");
+    QTest::newRow("aligned with axes") << 0.0;
+    QTest::newRow("rotated") << 0.5;
+}
+
+void TestTetraMesher::reconstructRotatedBox()
+{
+    // Nodes added to faces of a rotated box lie off their planes by rounding errors. Tetrahedralization must not
+    // cover the faces by flat tetrahedra, as boundary edges could not be split then and nothing would be refined.
+    QFETCH(double, angle);
+
+    const double lx = 1.0, ly = 0.1, lz = 0.04;
+    const double volumeConstraint = 1.0e-5;
+
+    RTetraMeshData input, first, output;
+    addBox(input, 0.0, 0.0, 0.0, lx, ly, lz, 0);
+    const double c = std::cos(angle);
+    const double s = std::sin(angle);
+    for (RTetraMeshData::Node &rNode : input.getNodes())
+    {
+        // Rotation around Z and Y axes.
+        const double x = c * rNode.x - s * rNode.y;
+        const double y = s * rNode.x + c * rNode.y;
+        const double z = rNode.z;
+        rNode.x = c * x + s * z;
+        rNode.y = y;
+        rNode.z = -s * x + c * z;
+    }
+
+    RTetraMeshOptions options = createOptions(true);
+    options.setVolumeConstraint(1.0e-4);
+    QVERIFY(generate(input, options, first));
+
+    options.setReconstruct(true);
+    options.setVolumeConstraint(volumeConstraint);
+    QVERIFY(generate(first, options, output));
+
+    verifyMesh(first, output);
+    QVERIFY(output.getNodes().size() > first.getNodes().size());
+    int nTooLarge = 0;
+    for (int i = 0; i < int(output.getTetrahedra().size()); i++)
+    {
+        if (output.findTetrahedronVolume(i) > volumeConstraint * (1.0 + 1.0e-6))
+        {
+            nTooLarge++;
+        }
+    }
+    QCOMPARE(nTooLarge, 0);
+    QVERIFY(std::fabs(findTotalVolume(output) - lx * ly * lz) < 1.0e-12);
 }
 
 void TestTetraMesher::duplicateNodes()

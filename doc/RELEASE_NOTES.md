@@ -1,3 +1,15 @@
+## Version 1.0.1
+
+### Fixes
+
+- Reconstructed meshes of models not aligned with the axes are refined again. Nodes of planar
+  faces which lie off their plane by rounding errors are no longer covered by flat tetrahedra,
+  which did not allow boundary edges to be split. Exact predicates are used for the initial
+  tetrahedralization only when the coplanarity tolerance would merge nodes
+- Added test `reconstructRotatedBox` to `tst_tetra_mesher`
+
+---
+
 ## Version 1.0.0
 
 First version of the library. It generates a 3D tetrahedral mesh of volumes enclosed by a

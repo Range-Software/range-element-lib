@@ -225,12 +225,30 @@ void RTetraMesher::generate(const RTetraMeshData &input, const RTetraMeshOptions
         RLogger::info("Tetrahedralizing %d nodes.\n", nInputNodes);
     }
 
+    const double coplanarTolerance = std::max(options.getTolerance(), 1.0e-12);
     std::vector<int> duplicates;
     {
         RTetraMeshProfile::Timer timer(profile.tetrahedralization);
+        // Nodes of a planar facet can lie off its plane by rounding errors. Without the tolerance the facet would be
+        // covered by flat tetrahedra, which do not allow its edges to be split by refinement.
+        const RTetraMesh emptyMesh = mesh;
+        mesh.setCoplanarTolerance(coplanarTolerance);
         RDelaunayTetrahedralizer::tetrahedralize(mesh, duplicates);
+
+        const bool nodesMerged = std::any_of(duplicates.begin(), duplicates.end(), [](int id)
+                                             {
+                                                 return id >= 0;
+                                             });
+        if (nodesMerged)
+        {
+            // With the tolerance nodes just outside of a nearly coplanar hull can be merged with distant ones.
+            // Exact predicates merge only those which really are duplicates.
+            mesh = emptyMesh;
+            duplicates.clear();
+            RDelaunayTetrahedralizer::tetrahedralize(mesh, duplicates);
+        }
     }
-    mesh.setCoplanarTolerance(std::max(options.getTolerance(), 1.0e-12));
+    mesh.setCoplanarTolerance(coplanarTolerance);
 
     std::vector<int> nodeMap(static_cast<size_t>(nInputNodes));
     int nDuplicates = 0;
